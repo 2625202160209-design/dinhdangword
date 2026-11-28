@@ -1,39 +1,31 @@
+---
+title: DocForm Studio
+emoji: 📄
+colorFrom: green
+colorTo: blue
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # DocForm Studio — Web tự động định dạng file Word (.docx)
 
 Ứng dụng web cho phép tải lên tài liệu Word thô (`.docx`), tùy chỉnh lề 4 phía, khổ giấy, phông chữ, giãn dòng, căn đều Justify, dọn dẹp lỗi copy-paste, duyệt lại cây đề mục `H1 / H2 / H3` và xuất ra file `.docx` đã định dạng chuẩn kèm bản xem trước `.pdf` với Mục lục tự động.
 
 ---
 
-## 1. Đẩy code lên GitHub
+## 1. Deploy lên Hugging Face Spaces Free (16 GB RAM · 2 vCPU — Khuyên dùng cho nhiều người)
 
-### Cách 1: Không cần cài Git (Upload trực tiếp)
-1. Tạo repository mới trên GitHub (ví dụ `docform-studio`).
-2. Giải nén file `word-auto-formatter-github.zip` (hoặc kéo toàn bộ thư mục gốc trừ `node_modules/`, `__pycache__/`, `backend/static/` vào trang **Add file → Upload files** trên GitHub).
-
-### Cách 2: Dùng Git trên máy (nếu cài `Git` + `GitHub CLI`)
-```powershell
-winget install Git.Git GitHub.cli
-# Mở terminal mới trong thư mục word-auto-formatter:
-git init
-git add .
-git commit -m "Initial DocForm Studio"
-gh auth login
-gh repo create docform-studio --public --source=. --remote=origin --push
-```
+1. Vào [huggingface.co/new-space](https://huggingface.co/new-space), đặt tên Space (ví dụ `dinhdangword`), chọn **License: MIT**, chọn **Space SDK: Docker** (template **Blank**) rồi bấm **Create Space**.
+2. Push thẳng repo từ máy lên Space hoặc cấu hình **Sync từ GitHub** `https://github.com/2625202160209-design/dinhdangword`.
+3. Hugging Face Spaces tự đọc YAML ở đầu `README.md` (`sdk: docker`, `app_port: 7860`) và file `Dockerfile`, build xong tự mở web tại `https://<username>-<space-name>.hf.space` với **16 GB RAM miễn phí** hỗ trợ **3 luồng LibreOffice + UNO chạy song song**.
 
 ---
 
-## 2. Deploy miễn phí lên mạng
+## 2. Deploy trên Render Free (512 MB RAM)
 
-### Phương án A: Render (Free Docker — kết nối GitHub 1 bước)
-1. Vào [render.com](https://render.com) → **New +** → **Blueprint** (hoặc **Web Service**).
-2. Chọn repository `docform-studio` trên GitHub.
-3. Render tự đọc `render.yaml` (`plan: free`) + `Dockerfile`, build container và cấp sẵn tên miền HTTPS miễn phí dạng `https://docform-word-formatter.onrender.com`.
-
-### Phương án B: Hugging Face Spaces (Free 16 GB RAM — chạy LibreOffice mượt)
-1. Tạo Space mới trên Hugging Face chọn SDK **Docker (Blank)**, tải toàn bộ file trong gói repo lên.
-2. Thêm biến môi trường `PORT=7860` trong phần *Settings → Variables and secrets* của Space.
-3. Truy cập ngay qua tên miền `https://<username>-<space-name>.hf.space`.
+1. Nối repo `https://github.com/2625202160209-design/dinhdangword` qua Blueprint (`render.yaml`).
+2. Ứng dụng tự phát hiện môi trường RAM thấp (`< 1.2 GB`) để khóa tuần tự 1 luồng LibreOffice, tránh tràn RAM 502 khi nhiều người bấm cùng lúc.
 
 ---
 

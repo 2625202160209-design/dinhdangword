@@ -200,7 +200,8 @@ def configure_toc_and_footer_styles(doc: Document, cfg: FormatConfig, printable_
     for level, (is_bold, is_italic, left_twips) in enumerate([(True, False, 0), (False, False, 360), (False, True, 720)], 1):
         st = get_style_safe(doc, (f"TOC{level}", f"toc {level}"))
         if st is None:
-            continue
+            st = doc.styles.add_style(f"toc {level}", 1)
+            st.style_id = f"TOC{level}"
         pPr = st._element.get_or_add_pPr()
         for tag in ("w:spacing", "w:ind", "w:jc", "w:tabs"):
             old = pPr.find(qn(tag))
@@ -385,6 +386,105 @@ def _make_title_p_el(text: str, font_name: str, size_pt: float) -> OxmlElement:
     r.append(t)
     p_el.append(r)
     return p_el
+
+
+def _make_toc_block_paragraphs(
+    font_name: str,
+    size_pt: float,
+    toc_depth: int,
+    entries: list[tuple[int, str]],
+) -> list[OxmlElement]:
+    """
+    Build a valid multi-paragraph OOXML TOC field (begin -> instr -> separate ->
+    pre-populated heading entries -> end) so low-RAM PDF previews display the full
+    heading tree while Word/UNO auto-fills exact page numbers via dirty=true.
+    """
+    instr = f' TOC \\o "1-{toc_depth}" \\h \\z \\u '
+
+    def mk_run(bold: bool = False, italic: bool = False):
+        r = OxmlElement("w:r")
+        rPr = OxmlElement("w:rPr")
+        set_rpr_fonts(rPr, font_name)
+        if bold:
+            rPr.append(OxmlElement("w:b"))
+            rPr.append(OxmlElement("w:bCs"))
+        if italic:
+            rPr.append(OxmlElement("w:i"))
+            rPr.append(OxmlElement("w:iCs"))
+        sz_val = str(int(round(size_pt * 2)))
+        for tname in ("w:sz", "w:szCs"):
+            sz = OxmlElement(tname)
+            sz.set(qn("w:val"), sz_val)
+            rPr.append(sz)
+        c = OxmlElement("w:color")
+        c.set(qn("w:val"), "000000")
+        rPr.append(c)
+        r.append(rPr)
+        return r
+
+    def mk_fld(ftype: str, dirty: bool = False):
+        r = mk_run()
+        fc = OxmlElement("w:fldChar")
+        fc.set(qn("w:fldCharType"), ftype)
+        if dirty:
+            fc.set(qn("w:dirty"), "true")
+        r.append(fc)
+        return r
+
+    def mk_toc_p(level: int):
+        p_el = OxmlElement("w:p")
+        pPr = OxmlElement("w:pPr")
+        pSt = OxmlElement("w:pStyle")
+        pSt.set(qn("w:val"), f"TOC{level}")
+        pPr.append(pSt)
+        ind = OxmlElement("w:ind")
+        ind.set(qn("w:left"), str((level - 1) * 360))
+        ind.set(qn("w:firstLine"), "0")
+        pPr.append(ind)
+        sp = OxmlElement("w:spacing")
+        sp.set(qn("w:before"), "20")
+        sp.set(qn("w:after"), "20")
+        sp.set(qn("w:line"), "276")
+        sp.set(qn("w:lineRule"), "auto")
+        pPr.append(sp)
+        p_el.append(pPr)
+        return p_el
+
+    if not entries:
+        return [
+            _make_field_paragraph(
+                font_name,
+                size_pt,
+                instr,
+                "Mục lục sẽ được cập nhật tự động sau khi kết xuất trang...",
+                align=WD_ALIGN_PARAGRAPH.LEFT,
+            )
+        ]
+
+    paras: list[OxmlElement] = []
+    for idx, (lvl, txt) in enumerate(entries):
+        p_el = mk_toc_p(lvl)
+        if idx == 0:
+            p_el.append(mk_fld("begin", dirty=True))
+            r_instr = mk_run()
+            it = OxmlElement("w:instrText")
+            it.set(qn("xml:space"), "preserve")
+            it.text = instr
+            r_instr.append(it)
+            p_el.append(r_instr)
+            p_el.append(mk_fld("separate"))
+
+        r_txt = mk_run(bold=(lvl == 1), italic=(lvl == 3))
+        t = OxmlElement("w:t")
+        t.text = txt
+        r_txt.append(t)
+        p_el.append(r_txt)
+
+        if idx == len(entries) - 1:
+            p_el.append(mk_fld("end"))
+        paras.append(p_el)
+
+    return paras
 
 
 def _set_sectpr_page_and_margins(sectPr, cfg: FormatConfig):
@@ -829,16 +929,25 @@ def format_docx(raw_path: Path, out_path: Path, cfg: FormatConfig) -> CleanupSta
 
     # Insert TOC at content_start_idx
     if cfg.enable_toc:
+        toc_entries: list[tuple[int, str]] = []
+        for p in doc.paragraphs:
+            p_el = p._element
+            lvl = target_heading_levels.get(p_el)
+            if lvl is not None and 1 <= lvl <= cfg.toc_depth:
+                clean_txt = re.sub(r"\s+", " ", p.text or "").strip()
+                if clean_txt:
+                    toc_entries.append((lvl, clean_txt))
+
         toc_title_el = _make_title_p_el(cfg.toc_title, cfg.font_name, cfg.h1.font_size_pt)
-        toc_field_el = _make_field_paragraph(
+        toc_field_paras = _make_toc_block_paragraphs(
             cfg.font_name,
             max(11.0, min(12.5, cfg.font_size_pt - 1.0)),
-            f' TOC \\o "1-{cfg.toc_depth}" \\h \\z \\u ',
-            "Mục lục sẽ được cập nhật tự động sau khi kết xuất trang...",
-            align=WD_ALIGN_PARAGRAPH.LEFT,
+            cfg.toc_depth,
+            toc_entries,
         )
         body.insert(content_start_idx, toc_title_el)
-        body.insert(content_start_idx + 1, toc_field_el)
+        for offset, tp_el in enumerate(toc_field_paras, start=1):
+            body.insert(content_start_idx + offset, tp_el)
         # If there is no Roman break immediately before main_body_h1_el and first content isn't on new page,
         # keep TOC separated cleanly when roman_front_matter is False
         if not cfg.roman_front_matter and first_h1_el is not None and first_h1_el.getparent() is body:

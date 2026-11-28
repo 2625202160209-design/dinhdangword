@@ -11,7 +11,9 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    HOME=/tmp
+    MALLOC_ARENA_MAX=2 \
+    SAL_USE_VCLPLUGIN=svp \
+    OMP_NUM_THREADS=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-writer \
@@ -26,12 +28,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY fonts.conf /etc/fonts/local.conf
 RUN fc-cache -fv
 
+# Create non-root UID 1000 user required by Hugging Face Spaces Docker runtime
+RUN useradd -m -u 1000 user
+ENV HOME=/home/user
+
 WORKDIR /app/backend
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY backend/ ./
-COPY --from=frontend-build /app/backend/static /app/backend/static
+COPY --chown=user:user backend/ ./
+COPY --chown=user:user --from=frontend-build /app/backend/static /app/backend/static
 
-EXPOSE 8000
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+USER user
+EXPOSE 7860
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-7860} --workers 1"]
